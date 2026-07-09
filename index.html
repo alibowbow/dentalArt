@@ -6,7 +6,7 @@
     <title>Dental Morphology Particle Art</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;700;900&display=swap');
         body {
             font-family: 'Noto Sans KR', sans-serif;
             overflow: hidden; /* Prevent scrollbars */
@@ -36,17 +36,35 @@
         #controlsPanel {
             transition: transform 0.3s ease-in-out;
         }
+        #toast { transition: opacity 0.3s ease; }
+        .spinner {
+            border: 3px solid rgba(255,255,255,0.15);
+            border-top-color: #00bcd4;
+            border-radius: 50%;
+            width: 40px; height: 40px;
+            animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
     </style>
 </head>
 <body class="bg-gray-900 text-white">
 
     <div id="container"></div>
 
+    <!-- Loading overlay -->
+    <div id="loader" class="fixed inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-gray-900" style="pointer-events:none;">
+        <div class="spinner"></div>
+        <p class="text-sm text-gray-400">파티클 생성 중…</p>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="fixed left-1/2 -translate-x-1/2 bottom-6 z-50 bg-gray-800 border border-gray-600 text-white text-sm px-4 py-2 rounded-lg shadow-xl opacity-0 pointer-events-none">메시지</div>
+
     <div class="content-overlay">
         <!-- Responsive Navigation Bar -->
         <nav class="fixed top-0 left-0 right-0 bg-black bg-opacity-50 p-2 flex items-center justify-between z-20">
             <!-- Title -->
-            <h1 class="text-lg md:text-xl font-bold text-white">Dental Particle Art</h1>
+            <h1 class="text-lg md:text-xl font-bold text-white whitespace-nowrap">Dental Particle Art</h1>
 
             <!-- Hamburger Menu Button (Mobile Only) -->
             <button id="menuBtn" class="md:hidden text-white p-2">
@@ -56,9 +74,9 @@
             </button>
 
             <!-- Control Panel (Desktop Flex / Mobile Slide-out) -->
-            <div id="controlsPanel" class="fixed top-0 right-0 h-full w-72 md:w-auto bg-gray-800 md:bg-transparent shadow-lg md:shadow-none p-4 md:p-0
-                                           transform translate-x-full md:translate-x-0 md:relative md:h-auto md:flex md:items-center md:gap-4">
-                
+            <div id="controlsPanel" class="fixed top-0 right-0 h-full w-72 md:w-auto bg-gray-800 md:bg-transparent shadow-lg md:shadow-none p-4 md:p-0 overflow-y-auto md:overflow-visible
+                                           transform translate-x-full md:translate-x-0 md:relative md:h-auto md:flex md:items-center md:gap-3">
+
                 <!-- Close Button (Mobile Only) -->
                 <button id="closeMenuBtn" class="absolute top-2 right-2 md:hidden text-white p-2">
                      <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -66,18 +84,29 @@
                     </svg>
                 </button>
 
-                <!-- Control Groups (Vertical on Mobile, Horizontal on Desktop) -->
-                <div class="flex flex-col md:flex-row md:items-center gap-4 mt-8 md:mt-0">
-                    
+                <!-- Control Groups (Vertical on Mobile, Horizontal + wrap on Desktop) -->
+                <div class="flex flex-col md:flex-row md:items-center md:flex-wrap md:justify-end gap-4 md:gap-3 mt-8 md:mt-0">
+
                     <!-- Mode Group -->
-                    <div class="flex flex-col md:flex-row gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-4">
+                    <div class="flex flex-col md:flex-row gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-3">
                         <span class="font-semibold text-sm text-gray-300 md:hidden">모드</span>
                         <button id="animationModeBtn" class="bg-green-700 hover:bg-green-800 text-white font-bold py-1 px-3 rounded-md text-sm transition duration-300 w-full md:w-auto">애니메이션</button>
                         <button id="viewerModeBtn" class="bg-blue-700 hover:bg-blue-800 text-white font-bold py-1 px-3 rounded-md text-sm transition duration-300 w-full md:w-auto">뷰어 모드</button>
                     </div>
 
+                    <!-- Object Group -->
+                    <div class="flex flex-col md:flex-row md:items-center gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-3">
+                        <label for="objectSelect" class="font-semibold text-sm text-gray-300">오브젝트:</label>
+                        <select id="objectSelect" class="bg-gray-700 text-white text-sm rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-cyan-500 cursor-pointer"></select>
+                        <div id="textInputGroup" class="hidden items-center gap-2">
+                            <input id="textInput" type="text" maxlength="20" placeholder="문구 입력" value="DENTAL"
+                                   class="bg-gray-700 text-white text-sm rounded-md px-2 py-1 w-28 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                            <button id="textApplyBtn" class="bg-cyan-700 hover:bg-cyan-800 text-white text-sm font-bold py-1 px-3 rounded-md">적용</button>
+                        </div>
+                    </div>
+
                     <!-- Visuals Group -->
-                    <div class="flex flex-col md:flex-row md:items-center gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-4">
+                    <div class="flex flex-col md:flex-row md:items-center gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-3">
                         <div class="flex items-center gap-2">
                             <label class="font-semibold text-sm">색상:</label>
                             <button id="colorPreset1" class="w-5 h-5 rounded-md" style="background-color: #00bcd4;"></button>
@@ -96,7 +125,7 @@
                     </div>
 
                     <!-- Animation Control Group -->
-                    <div class="flex flex-col md:flex-row md:items-center gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-4">
+                    <div class="flex flex-col md:flex-row md:items-center gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-3">
                         <div id="speedControl" class="flex items-center gap-2">
                             <label for="speedSlider" class="font-semibold text-sm">속도:</label>
                             <input type="range" id="speedSlider" min="0" max="1" step="0.01" value="0.35" class="w-24">
@@ -106,15 +135,23 @@
                             <button id="resetBtn" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-1 px-3 rounded-md text-sm">Reset</button>
                         </div>
                     </div>
-                    
+
                     <!-- Viewpoint Group -->
-                    <div id="viewpointControls" class="hidden md:flex flex-wrap justify-center gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-4">
+                    <div id="viewpointControls" class="hidden md:flex flex-wrap justify-center gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-3">
                         <span class="font-semibold text-sm text-gray-300 w-full md:hidden">시점</span>
                         <button id="frontViewBtn" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-1 px-2 rounded-md text-xs">Front</button>
                         <button id="sideViewBtn" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-1 px-2 rounded-md text-xs">Side</button>
                         <button id="topViewBtn" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-1 px-2 rounded-md text-xs">Top</button>
                         <button id="bottomViewBtn" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-1 px-2 rounded-md text-xs">Bottom</button>
                         <button id="fitViewBtn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-1 px-2 rounded-md text-xs">Fit</button>
+                    </div>
+
+                    <!-- Actions Group: Share / Snapshot / Auto-cycle -->
+                    <div class="flex flex-col md:flex-row md:items-center gap-2 border-b md:border-b-0 md:border-r border-gray-600 pb-4 md:pb-0 md:pr-3">
+                        <span class="font-semibold text-sm text-gray-300 md:hidden">공유·저장</span>
+                        <button id="shareBtn" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-1 px-3 rounded-md text-sm w-full md:w-auto">🔗 공유</button>
+                        <button id="snapshotBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1 px-3 rounded-md text-sm w-full md:w-auto">📸 저장</button>
+                        <button id="cycleBtn" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-1 px-3 rounded-md text-sm w-full md:w-auto">🔄 자동</button>
                     </div>
 
                     <!-- Help Button -->
@@ -124,9 +161,9 @@
         </nav>
     </div>
 
-    <!-- Manual Modal (No changes needed here) -->
+    <!-- Manual Modal -->
     <div id="manualModal" class="hidden fixed inset-0 bg-black bg-opacity-75 flex justify-center items-center z-50">
-        <div class="bg-gray-800 p-8 rounded-lg max-w-2xl w-full relative text-gray-300 mx-4">
+        <div class="bg-gray-800 p-8 rounded-lg max-w-2xl w-full relative text-gray-300 mx-4 max-h-[90vh] overflow-y-auto">
             <button id="closeModalBtn" class="absolute top-4 right-4 text-2xl font-bold hover:text-white">×</button>
             <div class="text-center mb-4">
                 <button id="langEnBtn" class="bg-sky-600 text-white font-bold py-2 px-4 rounded-l-lg">English</button>
@@ -136,34 +173,36 @@
                 <h2 class="text-2xl font-bold mb-4 text-white">User Manual</h2>
                 <ul class="list-disc list-inside space-y-3">
                     <li><strong>Mouse Control:</strong> Click and drag to rotate. Use the scroll wheel to zoom. Right-click and drag to pan.</li>
+                    <li><strong>Objects:</strong> Pick a shape (tooth, sphere, torus knot, donut, cube, heart, galaxy, DNA) from the dropdown — the particles morph into the new form. Choose <strong>Text</strong> to turn any word into particles.</li>
                     <li><strong>Viewer Mode Toggle:</strong> Switch between a static view and a dynamic animation.
                         <ul class="list-inside list-['\2013\00a0'] ml-6 mt-1">
-                            <li><strong>Viewer Mode:</strong> The particles form a complete tooth. You can freely rotate and inspect the model.</li>
+                            <li><strong>Viewer Mode:</strong> The particles form the complete object. You can freely rotate and inspect the model.</li>
                             <li><strong>Animation Mode:</strong> The particles continuously assemble and scatter.</li>
                         </ul>
                     </li>
-                    <li><strong>Color:</strong> Change the particle color in real-time.</li>
-                    <li><strong>Particle Size:</strong> Adjust the size of each particle.</li>
-                    <li class="animation-only"><strong>Animation Speed:</strong> (Animation Mode only) Control the speed of the particle animation.</li>
-                    <li class="animation-only"><strong>Pause/Resume:</strong> (Animation Mode only) Freeze and unfreeze the animation.</li>
-                    <li class="animation-only"><strong>Mouse Interaction:</strong> (Animation Mode only) Move your mouse over the particles to interact with them.</li>
+                    <li><strong>Share (🔗):</strong> Copies a link that reproduces the exact current setup (object, color, size, speed, mode).</li>
+                    <li><strong>Save (📸):</strong> Downloads the current view as a PNG image.</li>
+                    <li><strong>Auto (🔄):</strong> Automatically cycles through the objects every 6 seconds — great for a screen display.</li>
+                    <li><strong>Color / Particle Size / Scale:</strong> Adjust the look in real-time.</li>
+                    <li class="animation-only"><strong>Animation Speed / Pause / Mouse Interaction:</strong> (Animation Mode only) Control the animation, and move your mouse over the particles to interact.</li>
                 </ul>
             </div>
             <div id="manualKo" class="hidden">
                 <h2 class="text-2xl font-bold mb-4 text-white">사용자 매뉴얼</h2>
                 <ul class="list-disc list-inside space-y-3">
-                    <li><strong>마우스 컨트롤:</strong> 클릭 후 드래그하여 회전하세요. 스크롤 휠로 확대/축소할 수 있습니다. 마우스 오른쪽 버튼을 누르고 드래그하면 이동합니다.</li>
+                    <li><strong>마우스 컨트롤:</strong> 클릭 후 드래그하여 회전하세요. 스크롤 휠로 확대/축소, 오른쪽 버튼 드래그로 이동합니다.</li>
+                    <li><strong>오브젝트:</strong> 드롭다운에서 형태(치아·구·매듭·도넛·큐브·하트·은하·DNA)를 고르면 파티클이 새 형태로 모핑됩니다. <strong>텍스트</strong>를 고르면 원하는 문구를 파티클로 만들 수 있습니다.</li>
                     <li><strong>뷰어 모드 토글:</strong> 정적인 모델 뷰와 동적인 애니메이션 모드를 전환합니다.
                         <ul class="list-inside list-['\2013\00a0'] ml-6 mt-1">
-                            <li><strong>뷰어 모드:</strong> 파티클이 완전한 치아 형태를 이룹니다. 자유롭게 모델을 돌려보며 감상할 수 있습니다.</li>
-                            <li><strong>애니메이션 모드:</strong> 파티클이 계속해서 모이고 흩어지는 애니메이션이 재생됩니다.</li>
+                            <li><strong>뷰어 모드:</strong> 파티클이 완전한 오브젝트 형태를 이룹니다. 자유롭게 돌려보며 감상할 수 있습니다.</li>
+                            <li><strong>애니메이션 모드:</strong> 파티클이 계속해서 모이고 흩어집니다.</li>
                         </ul>
                     </li>
-                    <li><strong>색상:</strong> 파티클의 색상을 실시간으로 변경합니다.</li>
-                    <li><strong>파티클 크기:</strong> 각 파티클의 크기를 조절합니다.</li>
-                    <li class="animation-only"><strong>애니메이션 속도:</strong> (애니메이션 모드 전용) 파티클 애니메이션의 속도를 조절합니다.</li>
-                    <li class="animation-only"><strong>일시정지/재생:</strong> (애니메이션 모드 전용) 애니메이션을 잠시 멈추거나 다시 재생합니다.</li>
-                    <li class="animation-only"><strong>마우스 상호작용:</strong> (애니메이션 모드 전용) 마우스를 파티클 위로 움직여 상호작용할 수 있습니다.</li>
+                    <li><strong>공유 (🔗):</strong> 현재 설정(오브젝트·색·크기·속도·모드)을 그대로 재현하는 링크를 복사합니다.</li>
+                    <li><strong>저장 (📸):</strong> 현재 화면을 PNG 이미지로 다운로드합니다.</li>
+                    <li><strong>자동 (🔄):</strong> 6초마다 오브젝트를 자동으로 순환합니다. 전시·대기실 스크린용으로 좋습니다.</li>
+                    <li><strong>색상 / 입자 크기 / 스케일:</strong> 실시간으로 외형을 조절합니다.</li>
+                    <li class="animation-only"><strong>속도 / 일시정지 / 마우스 상호작용:</strong> (애니메이션 모드 전용) 애니메이션을 조절하고, 마우스를 파티클 위로 움직여 상호작용할 수 있습니다.</li>
                 </ul>
             </div>
         </div>
