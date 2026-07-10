@@ -16,6 +16,7 @@ let isPaused = false;
 let isViewerMode = false;
 let animationSpeed = 0.35;
 let gsapAnimation = null;
+let gsapShadeAnim = null;
 let currentObjectId = 'tooth';
 let currentText = 'DENTAL';
 let cycleTimer = null;
@@ -45,7 +46,7 @@ const OBJECTS = [
     { id: 'dna',       name: '🧬 DNA',   type: 'pts', make: makeDNAPoints },
     { id: 'text',      name: '🔤 텍스트', type: 'text' },
 ];
-const objectCache = {}; // id -> Float32Array (텍스트는 캐시하지 않음)
+const objectCache = {}; // id -> { pos, shade } (텍스트는 캐시하지 않음)
 
 // --- UI 요소 ---
 const colorPicker = document.getElementById('colorPicker');
@@ -93,52 +94,89 @@ function makeHeartGeometry() {
     s.bezierCurveTo(1.25, 0.175, 1.25, 1, 0.6, 1);
     s.bezierCurveTo(0.1, 1, 0, 0.5, 0, 0.5);
     const geo = new THREE.ExtrudeGeometry(s, {
-        depth: 0.55, bevelEnabled: true, bevelSegments: 6,
-        bevelSize: 0.14, bevelThickness: 0.14, steps: 2,
+        depth: 0.55, bevelEnabled: true, bevelSegments: 10,
+        bevelSize: 0.14, bevelThickness: 0.14, steps: 3,
+        curveSegments: 32,
     });
     geo.center();
     return geo;
 }
 
+// 가우시안 근사 난수 (-1.5 ~ 1.5, 중심 밀집)
+function gauss() {
+    return Math.random() + Math.random() + Math.random() - 1.5;
+}
+
 function makeGalaxyPoints(count) {
-    const arr = new Float32Array(count * 3);
+    const pos = new Float32Array(count * 3);
+    const shade = new Float32Array(count);
     const arms = 4;
     for (let i = 0; i < count; i++) {
-        const r = Math.pow(Math.random(), 0.55);
-        const arm = (i % arms) / arms * Math.PI * 2;
-        const angle = arm + r * 5.5;
-        const spread = (Math.random() - 0.5) * 0.5 * (1 - r * 0.5);
-        arr[i * 3]     = Math.cos(angle + spread) * r;
-        arr[i * 3 + 1] = (Math.random() - 0.5) * 0.14 * (1 - r * 0.6);
-        arr[i * 3 + 2] = Math.sin(angle + spread) * r;
+        let x, y, z, b;
+        if (Math.random() < 0.14) {
+            // 중심 벌지: 밝고 조밀한 타원체
+            const r = Math.abs(gauss()) * 0.12 + Math.pow(Math.random(), 2) * 0.08;
+            const th = Math.random() * Math.PI * 2;
+            const ph = Math.acos(2 * Math.random() - 1);
+            x = r * Math.sin(ph) * Math.cos(th);
+            z = r * Math.sin(ph) * Math.sin(th);
+            y = r * Math.cos(ph) * 0.72;
+            b = 1.6 + Math.random() * 0.8;
+        } else {
+            // 나선팔: 바깥으로 갈수록 얇고 어둡게, 팔 폭은 가우시안 산포
+            const r = 0.12 + Math.pow(Math.random(), 0.62) * 0.88;
+            const arm = ((Math.random() * arms) | 0) / arms * Math.PI * 2;
+            const angle = arm + r * 5.8;
+            const spread = gauss() * 0.11 * (0.35 + r);
+            x = Math.cos(angle) * r + Math.cos(angle + Math.PI / 2) * spread;
+            z = Math.sin(angle) * r + Math.sin(angle + Math.PI / 2) * spread;
+            y = gauss() * 0.045 * (1.1 - r * 0.75);
+            b = (1.25 - r * 0.55) * (0.8 + Math.random() * 0.4);
+            if (Math.random() < 0.035) b *= 2.6; // 밝은 별 스파클
+        }
+        // 디스크를 카메라 쪽으로 기울여 정면에서 나선 구조가 보이도록
+        const tilt = 1.05;
+        const y2 = y * Math.cos(tilt) - z * Math.sin(tilt);
+        const z2 = y * Math.sin(tilt) + z * Math.cos(tilt);
+        pos[i * 3] = x; pos[i * 3 + 1] = y2; pos[i * 3 + 2] = z2;
+        shade[i] = b;
     }
-    return arr;
+    return { pos, shade };
 }
 
 function makeDNAPoints(count) {
-    const arr = new Float32Array(count * 3);
-    const turns = 3, height = 2.4, radius = 0.62;
+    const pos = new Float32Array(count * 3);
+    const shade = new Float32Array(count);
+    const turns = 2.6, height = 2.6, radius = 0.55, rungs = 24;
     for (let i = 0; i < count; i++) {
-        const t = Math.random();
-        const y = (t - 0.5) * height;
-        const angle = t * Math.PI * 2 * turns;
         const kind = Math.random();
-        let x, z;
-        if (kind < 0.42) {
-            x = Math.cos(angle) * radius; z = Math.sin(angle) * radius;
-        } else if (kind < 0.84) {
-            x = Math.cos(angle + Math.PI) * radius; z = Math.sin(angle + Math.PI) * radius;
+        let x, y, z, b;
+        if (kind < 0.62) {
+            // 두 가닥 백본: 튜브 두께감 있는 연속 나선
+            const t = Math.random();
+            y = (t - 0.5) * height + gauss() * 0.018;
+            const a = t * Math.PI * 2 * turns + (kind < 0.31 ? 0 : Math.PI);
+            x = Math.cos(a) * radius + gauss() * 0.03;
+            z = Math.sin(a) * radius + gauss() * 0.03;
+            b = 1.2 * (0.85 + Math.random() * 0.3);
         } else {
+            // 이산 염기쌍 사다리: 일정 간격의 가로대
+            const k = (Math.random() * rungs) | 0;
+            const t = (k + 0.5) / rungs;
+            y = (t - 0.5) * height + gauss() * 0.012;
+            const a = t * Math.PI * 2 * turns;
             const u = Math.random();
-            const ax = Math.cos(angle) * radius, az = Math.sin(angle) * radius;
-            const bx = Math.cos(angle + Math.PI) * radius, bz = Math.sin(angle + Math.PI) * radius;
-            x = ax + (bx - ax) * u; z = az + (bz - az) * u;
+            const ax = Math.cos(a) * radius, az = Math.sin(a) * radius;
+            const bx = Math.cos(a + Math.PI) * radius, bz = Math.sin(a + Math.PI) * radius;
+            x = ax + (bx - ax) * u + gauss() * 0.018;
+            z = az + (bz - az) * u + gauss() * 0.018;
+            b = (0.7 + 0.5 * Math.sin(u * Math.PI)) * (0.85 + Math.random() * 0.3);
         }
-        arr[i * 3]     = x + (Math.random() - 0.5) * 0.03;
-        arr[i * 3 + 1] = y + (Math.random() - 0.5) * 0.03;
-        arr[i * 3 + 2] = z + (Math.random() - 0.5) * 0.03;
+        if (Math.random() < 0.02) b *= 2.2;
+        pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+        shade[i] = b;
     }
-    return arr;
+    return { pos, shade };
 }
 
 function makeTextPoints(str, count) {
@@ -155,21 +193,35 @@ function makeTextPoints(str, count) {
     c.textBaseline = 'middle'; c.textAlign = 'center';
     c.fillText(str, w / 2, h / 2);
     const data = c.getImageData(0, 0, w, h).data;
-    const pix = [];
+    const alphaAt = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : data[(y * w + x) * 4 + 3];
+    const fill = [], edge = [];
     for (let y = 0; y < h; y += 2) {
         for (let x = 0; x < w; x += 2) {
-            if (data[(y * w + x) * 4 + 3] > 128) pix.push([x, y]);
+            if (alphaAt(x, y) > 128) {
+                // 4방향 이웃 중 투명 픽셀이 있으면 글자 윤곽선
+                const isEdge = alphaAt(x - 2, y) <= 128 || alphaAt(x + 2, y) <= 128 ||
+                               alphaAt(x, y - 2) <= 128 || alphaAt(x, y + 2) <= 128;
+                (isEdge ? edge : fill).push([x, y]);
+            }
         }
     }
-    const arr = new Float32Array(count * 3);
-    if (pix.length === 0) return makeGalaxyPoints(count); // 폴백
+    if (fill.length + edge.length === 0) return makeGalaxyPoints(count); // 폴백
+    const pos = new Float32Array(count * 3);
+    const shade = new Float32Array(count);
+    const depth = fs * 0.22; // 실제 두께감 있는 입체 글자
     for (let i = 0; i < count; i++) {
-        const p = pix[(Math.random() * pix.length) | 0];
-        arr[i * 3]     = (p[0] + (Math.random() - 0.5) * 2) - w / 2;
-        arr[i * 3 + 1] = -((p[1] + (Math.random() - 0.5) * 2) - h / 2);
-        arr[i * 3 + 2] = (Math.random() - 0.5) * 10;
+        // 35%는 윤곽선에 배치해 글자 테두리가 또렷하게 빛나도록
+        const onEdge = edge.length > 0 && (fill.length === 0 || Math.random() < 0.35);
+        const src = onEdge ? edge : fill;
+        const p = src[(Math.random() * src.length) | 0];
+        pos[i * 3]     = (p[0] + (Math.random() - 0.5) * 2) - w / 2;
+        pos[i * 3 + 1] = -((p[1] + (Math.random() - 0.5) * 2) - h / 2);
+        pos[i * 3 + 2] = (Math.random() - 0.5) * depth;
+        let b = (onEdge ? 1.4 : 0.85) * (0.85 + Math.random() * 0.3);
+        if (Math.random() < 0.02) b *= 2.0;
+        shade[i] = b;
     }
-    return arr;
+    return { pos, shade };
 }
 
 // 메시 표면을 파티클 좌표로 샘플링
@@ -221,26 +273,40 @@ function loadOBJGeometry(url) {
     });
 }
 
-// 오브젝트 → 정규화된 타깃 좌표 배열
+// 메시 샘플 오브젝트용 기본 셰이딩: 높이 기반 명암 + 입자별 편차 + 스파클
+function defaultShade(pos, count) {
+    const s = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+        const h = (pos[i * 3 + 1] / NORM_RADIUS + 1) * 0.5; // 0(하단)~1(상단)
+        let v = (0.8 + 0.5 * h) * (0.85 + Math.random() * 0.3);
+        if (Math.random() < 0.03) v *= 2.0;
+        s[i] = v;
+    }
+    return s;
+}
+
+// 오브젝트 → 정규화된 { pos, shade } (좌표 + 입자별 밝기)
 async function getTargets(obj) {
     if (obj.type !== 'text' && objectCache[obj.id]) return objectCache[obj.id];
 
-    let arr;
+    let pos, shade = null;
     if (obj.type === 'obj') {
         const geo = await loadOBJGeometry(obj.url);
-        arr = sampleGeometry(geo, PARTICLE_COUNT);
+        pos = sampleGeometry(geo, PARTICLE_COUNT);
     } else if (obj.type === 'geo') {
         const geo = obj.make();
-        arr = sampleGeometry(geo, PARTICLE_COUNT);
+        pos = sampleGeometry(geo, PARTICLE_COUNT);
         geo.dispose();
     } else if (obj.type === 'pts') {
-        arr = obj.make(PARTICLE_COUNT);
+        ({ pos, shade } = obj.make(PARTICLE_COUNT));
     } else { // text
-        arr = makeTextPoints(currentText, PARTICLE_COUNT);
+        ({ pos, shade } = makeTextPoints(currentText, PARTICLE_COUNT));
     }
-    normalizePoints(arr, PARTICLE_COUNT, NORM_RADIUS);
-    if (obj.type !== 'text') objectCache[obj.id] = arr;
-    return arr;
+    normalizePoints(pos, PARTICLE_COUNT, NORM_RADIUS);
+    if (!shade) shade = defaultShade(pos, PARTICLE_COUNT);
+    const targets = { pos, shade };
+    if (obj.type !== 'text') objectCache[obj.id] = targets;
+    return targets;
 }
 
 // =========================================================================
@@ -299,7 +365,7 @@ function init() {
     colorPreset2.addEventListener('click', () => { setParticleColor('#e91e63'); updateHash(); });
     colorPreset3.addEventListener('click', () => { setParticleColor('#ffc107'); updateHash(); });
     sizeSlider.addEventListener('input', (e) => {
-        if (particles) particles.material.size = parseFloat(e.target.value);
+        if (particles) particles.material.uniforms.uSize.value = parseFloat(e.target.value);
         updateHash();
     });
     toothScaleSlider.addEventListener('input', (e) => {
@@ -369,7 +435,7 @@ async function bootstrap(state) {
 
         // 상태 적용
         setParticleColor(state.color || colorPicker.value);
-        particles.material.size = parseFloat(sizeSlider.value);
+        particles.material.uniforms.uSize.value = parseFloat(sizeSlider.value);
         const sc = parseFloat(toothScaleSlider.value);
         particles.scale.set(sc, sc, sc);
 
@@ -385,11 +451,63 @@ async function bootstrap(state) {
     }
 }
 
+// --- 파티클 셰이더: 원형 소프트 글로우 + 입자별 크기/밝기/반짝임 ---
+const PARTICLE_VERT = /* glsl */ `
+    attribute float aShade;
+    attribute float aRand;
+    uniform float uSize;
+    uniform float uScale;
+    uniform float uPixelRatio;
+    uniform float uTime;
+    varying float vLight;
+    void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float size = uSize * (0.55 + 0.9 * aRand);
+        gl_PointSize = min(size * uPixelRatio * (uScale / -mv.z), 128.0);
+        float twinkle = 0.82 + 0.25 * sin(uTime * (0.6 + aRand * 1.7) + aRand * 40.0);
+        vLight = aShade * twinkle;
+        gl_Position = projectionMatrix * mv;
+    }
+`;
+const PARTICLE_FRAG = /* glsl */ `
+    uniform vec3 uColor;
+    varying float vLight;
+    void main() {
+        vec2 uv = gl_PointCoord - 0.5;
+        float d = length(uv);
+        if (d > 0.5) discard;
+        float core = smoothstep(0.5, 0.04, d);          // 부드러운 원형 가장자리
+        vec3 col = uColor * vLight * 1.25;
+        col += uColor * pow(smoothstep(0.24, 0.0, d), 2.0) * 0.7; // 밝은 중심핵
+        gl_FragColor = vec4(col, core);
+        #include <colorspace_fragment>
+    }
+`;
+
+function createParticleMaterial() {
+    return new THREE.ShaderMaterial({
+        uniforms: {
+            uColor: { value: new THREE.Color(colorPicker.value) },
+            uSize: { value: parseFloat(sizeSlider.value) },
+            uScale: { value: window.innerHeight * 0.5 },
+            uPixelRatio: { value: renderer.getPixelRatio() },
+            uTime: { value: 0 },
+        },
+        vertexShader: PARTICLE_VERT,
+        fragmentShader: PARTICLE_FRAG,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+    });
+}
+
 // --- 파티클 시스템 생성 ---
 function createParticleSystem(targets) {
     const particlesGeometry = new THREE.BufferGeometry();
     const positions = new Float32Array(PARTICLE_COUNT * 3);
-    const targetPositions = new Float32Array(targets); // copy
+    const targetPositions = new Float32Array(targets.pos); // copy
+    const shades = new Float32Array(targets.shade);
+    const rands = new Float32Array(PARTICLE_COUNT);
     const randomPositions = new Float32Array(PARTICLE_COUNT * 3);
     const velocities = new Float32Array(PARTICLE_COUNT * 3).fill(0);
 
@@ -405,22 +523,17 @@ function createParticleSystem(targets) {
         positions[i3]     = targetPositions[i3];
         positions[i3 + 1] = targetPositions[i3 + 1];
         positions[i3 + 2] = targetPositions[i3 + 2];
+        rands[i] = Math.random();
     }
 
     particlesGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     particlesGeometry.setAttribute('targetPosition', new THREE.BufferAttribute(targetPositions, 3));
     particlesGeometry.setAttribute('randomPosition', new THREE.BufferAttribute(randomPositions, 3));
     particlesGeometry.setAttribute('velocity', new THREE.BufferAttribute(velocities, 3));
+    particlesGeometry.setAttribute('aShade', new THREE.BufferAttribute(shades, 1));
+    particlesGeometry.setAttribute('aRand', new THREE.BufferAttribute(rands, 1));
 
-    const particlesMaterial = new THREE.PointsMaterial({
-        color: new THREE.Color(colorPicker.value),
-        size: parseFloat(sizeSlider.value),
-        blending: THREE.AdditiveBlending,
-        transparent: true,
-        depthWrite: false,
-    });
-
-    particles = new THREE.Points(particlesGeometry, particlesMaterial);
+    particles = new THREE.Points(particlesGeometry, createParticleMaterial());
     scene.add(particles);
 }
 
@@ -446,15 +559,25 @@ async function switchObject(id) {
 
 function applyTargets(targets) {
     const tAttr = particles.geometry.attributes.targetPosition;
-    tAttr.array.set(targets);
+    tAttr.array.set(targets.pos);
     tAttr.needsUpdate = true;
+
+    // 셰이딩은 즉시 스냅하지 않고 위치 모핑과 같은 호흡으로 크로스페이드
+    const sAttr = particles.geometry.attributes.aShade;
+    if (gsapShadeAnim) gsapShadeAnim.kill();
+    gsapShadeAnim = gsap.to(sAttr.array, {
+        duration: 1.6,
+        ease: 'power2.inOut',
+        endArray: targets.shade,
+        onUpdate: () => { sAttr.needsUpdate = true; },
+    });
 
     if (isViewerMode) {
         if (gsapAnimation) gsapAnimation.kill();
         gsapAnimation = gsap.to(particles.geometry.attributes.position.array, {
             duration: 1.6,
             ease: 'power3.inOut',
-            endArray: targets,
+            endArray: targets.pos,
             onUpdate: () => { particles.geometry.attributes.position.needsUpdate = true; },
         });
     }
@@ -466,6 +589,9 @@ function animate() {
     requestAnimationFrame(animate);
     const elapsedTime = clock.getElapsedTime();
     const deltaTime = clock.getDelta();
+
+    // float32 정밀도 유지를 위해 1시간 주기로 래핑 (입자별 위상이 달라 래핑 순간은 보이지 않음)
+    if (particles) particles.material.uniforms.uTime.value = elapsedTime % 3600;
 
     if (isPaused || isViewerMode) {
         controls.update();
@@ -525,6 +651,10 @@ function onWindowResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    if (particles) {
+        particles.material.uniforms.uScale.value = window.innerHeight * 0.5;
+        particles.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    }
 }
 
 function onMouseMove(event) {
@@ -588,7 +718,7 @@ function switchLanguage(lang) {
 }
 
 function setParticleColor(hex) {
-    if (particles) particles.material.color.set(hex);
+    if (particles) particles.material.uniforms.uColor.value.set(hex);
     if (colorPicker.value.toLowerCase() !== hex.toLowerCase()) colorPicker.value = hex;
 }
 
@@ -688,7 +818,7 @@ function fitCameraToModel() {
 //  딥링크 / 공유 / 저장 / 자동순환
 // =========================================================================
 function currentColorHex() {
-    return particles ? '#' + particles.material.color.getHexString() : colorPicker.value;
+    return particles ? '#' + particles.material.uniforms.uColor.value.getHexString() : colorPicker.value;
 }
 
 function buildParams() {
